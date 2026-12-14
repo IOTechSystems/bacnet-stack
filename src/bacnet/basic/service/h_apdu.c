@@ -41,6 +41,7 @@
 #include "bacnet/bacenum.h"
 #include "bacnet/dcc.h"
 #include "bacnet/iam.h"
+#include "bacnet/wpm.h"
 /* basic objects, services, TSM */
 #include "bacnet/basic/object/device.h"
 #include "bacnet/basic/tsm/tsm.h"
@@ -316,6 +317,21 @@ void apdu_set_error_handler(
     if (service_choice < MAX_BACNET_CONFIRMED_SERVICE) {
         Error_Function[service_choice] = pFunction;
     }
+}
+
+static wpm_error_function WPM_Error_Function;
+
+/**
+ * @brief Set the error handler for WritePropertyMultiple that also receives
+ * the firstFailedWriteAttempt. When set, it is called in place of the
+ * error handler set with apdu_set_error_handler() for an error that
+ * decodes; otherwise that handler is called.
+ *
+ * @param pFunction  Pointer to the function, or NULL to remove it.
+ */
+void apdu_set_wpm_error_handler(wpm_error_function pFunction)
+{
+    WPM_Error_Function = pFunction;
 }
 
 static abort_function Abort_Function;
@@ -642,21 +658,25 @@ void apdu_handler(BACNET_ADDRESS *src,
                 break;
             case PDU_TYPE_ERROR:
                 if (apdu_len >= 3) {
+                    bool error_in_tag0 = false;
+                    BACNET_WRITE_PROPERTY_DATA wp_data;
+
                     invoke_id = apdu[1];
                     service_choice = apdu[2];
                     len = 3;
 
-                    /* FIXME: Currently special case for C_P_T but there are
-                       others which may need consideration such as
-                       ChangeList-Error, CreateObject-Error,
-                       WritePropertyMultiple-Error and VTClose_Error but they
-                       may be left as is for now until support for these
-                       services is added */
+                    /* FIXME: Currently special case for C_P_T and
+                       WritePropertyMultiple-Error but there are others which
+                       may need consideration such as ChangeList-Error,
+                       CreateObject-Error and VTClose_Error but they may be
+                       left as is for now until support for these services is
+                       added */
+                    error_in_tag0 = (service_choice ==
+                                        SERVICE_CONFIRMED_PRIVATE_TRANSFER) ||
+                        (service_choice ==
+                            SERVICE_CONFIRMED_WRITE_PROP_MULTIPLE);
 
-                    if (service_choice ==
-                        SERVICE_CONFIRMED_PRIVATE_TRANSFER) { /* skip over
-                                                                 opening tag 0
-                                                               */
+                    if (error_in_tag0) { /* skip over opening tag 0 */
                         if (decode_is_opening_tag_number(&apdu[len], 0)) {
                             len++; /* a tag number of 0 is not extended so only
                                       one octet */
@@ -683,8 +703,7 @@ void apdu_handler(BACNET_ADDRESS *src,
                                     len += decode_enumerated(
                                         &apdu[len], len_value, &error_code);
 
-                                    if (service_choice ==
-                                        SERVICE_CONFIRMED_PRIVATE_TRANSFER) {
+                                    if (error_in_tag0) {
                                         if (len < apdu_len) {
                                             /* skip over closing tag 0 */
                                             if (decode_is_closing_tag_number(
@@ -700,7 +719,13 @@ void apdu_handler(BACNET_ADDRESS *src,
                         }
                     }
 
-                    if (service_choice < MAX_BACNET_CONFIRMED_SERVICE) {
+                    if ((service_choice ==
+                            SERVICE_CONFIRMED_WRITE_PROP_MULTIPLE) &&
+                        WPM_Error_Function &&
+                        (wpm_error_ack_decode_apdu(
+                             apdu, apdu_len, NULL, &wp_data) > 0)) {
+                        WPM_Error_Function(src, invoke_id, &wp_data);
+                    } else if (service_choice < MAX_BACNET_CONFIRMED_SERVICE) {
                         if (Error_Function[service_choice]) {
                             Error_Function[service_choice](src, invoke_id,
                                 (BACNET_ERROR_CLASS)error_class,

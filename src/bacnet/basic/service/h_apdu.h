@@ -34,6 +34,7 @@
 #include "bacnet/bacdef.h"
 #include "bacnet/bacenum.h"
 #include "bacnet/apdu.h"
+#include "bacnet/wp.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -96,6 +97,15 @@ extern "C" {
         BACNET_ERROR_CLASS error_class,
         BACNET_ERROR_CODE error_code);
 
+/* WritePropertyMultiple error reply function: wp_data holds the error class
+   and code, and the object, property and array index of the
+   firstFailedWriteAttempt */
+    typedef void (
+        *wpm_error_function) (
+        BACNET_ADDRESS * src,
+        uint8_t invoke_id,
+        BACNET_WRITE_PROPERTY_DATA * wp_data);
+
 /* generic abort reply function */
     typedef void (
         *abort_function) (
@@ -155,6 +165,10 @@ extern "C" {
     void apdu_set_error_handler(
         BACNET_CONFIRMED_SERVICE service_choice,
         error_function pFunction);
+
+    BACNET_STACK_EXPORT
+    void apdu_set_wpm_error_handler(
+        wpm_error_function pFunction);
 
     BACNET_STACK_EXPORT
     void apdu_set_abort_handler(

@@ -435,3 +435,238 @@ int wpm_error_ack_encode_apdu(
     }
     return len;
 }
+
+/* Check that apdu[len] is the expected application or context tag, with a
+   value of 1 to 4 octets that fits in the APDU. Returns the length of the
+   tag (1), or 0 if it is not the expected tag. */
+static int wpm_error_tag_decode(uint8_t *apdu,
+    uint16_t apdu_len,
+    int len,
+    uint8_t tag_number,
+    bool context,
+    uint32_t *len_value)
+{
+    int tag_len = 0;
+
+    if ((len < apdu_len) && ((apdu[len] >> 4) == tag_number) &&
+        (IS_CONTEXT_SPECIFIC(apdu[len]) == context) &&
+        ((apdu[len] & 0x07) >= 1) && ((apdu[len] & 0x07) <= 4)) {
+        *len_value = apdu[len] & 0x07;
+        if (((uint32_t)len + 1 + *len_value) <= apdu_len) {
+            tag_len = 1;
+        }
+    }
+    return tag_len;
+}
+
+/** Decode a WritePropertyMultiple-Error APDU, as encoded by
+ * wpm_error_ack_encode_apdu(): the error class and code, and the
+ * firstFailedWriteAttempt (object, property and optional array index).
+ * @ingroup DSWPM
+ *
+ * @param apdu [in] The APDU, starting with the PDU type.
+ * @param apdu_len [in] The length of the APDU.
+ * @param invoke_id [out] The invoke ID of the request, or NULL.
+ * @param wp_data [out] The error class and code, and the object, property
+ *    and array index (BACNET_ARRAY_ALL if absent) of the first failed write.
+ *    Only set when the APDU decodes.
+ *
+ * @return Count of decoded bytes, or BACNET_STATUS_ERROR if the APDU is not
+ *    a valid WritePropertyMultiple-Error.
+ */
+int wpm_error_ack_decode_apdu(uint8_t *apdu,
+    uint16_t apdu_len,
+    uint8_t *invoke_id,
+    BACNET_WRITE_PROPERTY_DATA *wp_data)
+{
+    int len = 3;
+    uint32_t len_value = 0;
+    uint32_t error_class = 0;
+    uint32_t error_code = 0;
+    BACNET_OBJECT_TYPE object_type = OBJECT_NONE;
+    uint32_t object_instance = 0;
+    uint32_t object_property = 0;
+    BACNET_UNSIGNED_INTEGER array_index = BACNET_ARRAY_ALL;
+
+    if (!apdu || !wp_data || (apdu_len < 3) || (apdu[0] != PDU_TYPE_ERROR) ||
+        (apdu[2] != SERVICE_CONFIRMED_WRITE_PROP_MULTIPLE)) {
+        return BACNET_STATUS_ERROR;
+    }
+    /* errorType [0]: error class and error code */
+    if ((len >= apdu_len) || !decode_is_opening_tag_number(&apdu[len], 0)) {
+        return BACNET_STATUS_ERROR;
+    }
+    len++;
+    if (!wpm_error_tag_decode(apdu, apdu_len, len,
+            BACNET_APPLICATION_TAG_ENUMERATED, false, &len_value)) {
+        return BACNET_STATUS_ERROR;
+    }
+    len++;
+    len += decode_enumerated(&apdu[len], len_value, &error_class);
+    if (!wpm_error_tag_decode(apdu, apdu_len, len,
+            BACNET_APPLICATION_TAG_ENUMERATED, false, &len_value)) {
+        return BACNET_STATUS_ERROR;
+    }
+    len++;
+    len += decode_enumerated(&apdu[len], len_value, &error_code);
+    if ((len >= apdu_len) || !decode_is_closing_tag_number(&apdu[len], 0)) {
+        return BACNET_STATUS_ERROR;
+    }
+    len++;
+    /* firstFailedWriteAttempt [1]: BACnetObjectPropertyReference */
+    if ((len >= apdu_len) || !decode_is_opening_tag_number(&apdu[len], 1)) {
+        return BACNET_STATUS_ERROR;
+    }
+    len++;
+    if (!wpm_error_tag_decode(apdu, apdu_len, len, 0, true, &len_value) ||
+        (len_value != 4)) {
+        return BACNET_STATUS_ERROR;
+    }
+    len++;
+    len += decode_object_id(&apdu[len], &object_type, &object_instance);
+    if (!wpm_error_tag_decode(apdu, apdu_len, len, 1, true, &len_value)) {
+        return BACNET_STATUS_ERROR;
+    }
+    len++;
+    len += decode_enumerated(&apdu[len], len_value, &object_property);
+    if (wpm_error_tag_decode(apdu, apdu_len, len, 2, true, &len_value)) {
+        len++;
+        len += decode_unsigned(&apdu[len], len_value, &array_index);
+    }
+    if ((len >= apdu_len) || !decode_is_closing_tag_number(&apdu[len], 1)) {
+        return BACNET_STATUS_ERROR;
+    }
+    len++;
+
+    if (invoke_id) {
+        *invoke_id = apdu[1];
+    }
+    wp_data->error_class = (BACNET_ERROR_CLASS)error_class;
+    wp_data->error_code = (BACNET_ERROR_CODE)error_code;
+    wp_data->object_type = object_type;
+    wp_data->object_instance = object_instance;
+    wp_data->object_property = (BACNET_PROPERTY_ID)object_property;
+    wp_data->array_index = (BACNET_ARRAY_INDEX)array_index;
+
+    return len;
+}
+
+#ifdef BAC_TEST
+#include <assert.h>
+#include "ctest.h"
+
+static void testWPMErrorAckCaptured(Test *pTest)
+{
+    /* WritePropertyMultiple-Error from a device: property/write-access-denied,
+       first failed write analog-input,1 present-value */
+    uint8_t apdu[] = { 0x50, 0x0e, 0x10, 0x0e, 0x91, 0x02, 0x91, 0x28, 0x0f,
+        0x1e, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x19, 0x55, 0x1f };
+    BACNET_WRITE_PROPERTY_DATA wp_data = { 0 };
+    uint8_t invoke_id = 0;
+    int len;
+
+    len = wpm_error_ack_decode_apdu(apdu, sizeof(apdu), &invoke_id, &wp_data);
+    ct_test(pTest, len == (int)sizeof(apdu));
+    ct_test(pTest, invoke_id == 0x0e);
+    ct_test(pTest, wp_data.error_class == ERROR_CLASS_PROPERTY);
+    ct_test(pTest, wp_data.error_code == ERROR_CODE_WRITE_ACCESS_DENIED);
+    ct_test(pTest, wp_data.object_type == OBJECT_ANALOG_INPUT);
+    ct_test(pTest, wp_data.object_instance == 1);
+    ct_test(pTest, wp_data.object_property == PROP_PRESENT_VALUE);
+    ct_test(pTest, wp_data.array_index == BACNET_ARRAY_ALL);
+}
+
+static void testWPMErrorAckRoundTrip(Test *pTest)
+{
+    uint8_t apdu[MAX_APDU] = { 0 };
+    BACNET_WRITE_PROPERTY_DATA in = { 0 };
+    BACNET_WRITE_PROPERTY_DATA out = { 0 };
+    uint8_t invoke_id = 0;
+    int enc_len;
+    int len;
+
+    in.error_class = ERROR_CLASS_OBJECT;
+    in.error_code = ERROR_CODE_UNKNOWN_OBJECT;
+    in.object_type = OBJECT_ANALOG_OUTPUT;
+    in.object_instance = BACNET_MAX_INSTANCE;
+    in.object_property = PROP_PRIORITY_ARRAY;
+    in.array_index = 3;
+    enc_len = wpm_error_ack_encode_apdu(apdu, 200, &in);
+    len = wpm_error_ack_decode_apdu(apdu, (uint16_t)enc_len, &invoke_id, &out);
+    ct_test(pTest, len == enc_len);
+    ct_test(pTest, invoke_id == 200);
+    ct_test(pTest, out.error_class == in.error_class);
+    ct_test(pTest, out.error_code == in.error_code);
+    ct_test(pTest, out.object_type == in.object_type);
+    ct_test(pTest, out.object_instance == in.object_instance);
+    ct_test(pTest, out.object_property == in.object_property);
+    ct_test(pTest, out.array_index == in.array_index);
+
+    /* invoke_id is optional */
+    len = wpm_error_ack_decode_apdu(apdu, (uint16_t)enc_len, NULL, &out);
+    ct_test(pTest, len == enc_len);
+}
+
+static void testWPMErrorAckInvalid(Test *pTest)
+{
+    uint8_t apdu[] = { 0x50, 0x0e, 0x10, 0x0e, 0x91, 0x02, 0x91, 0x28, 0x0f,
+        0x1e, 0x0c, 0x00, 0x00, 0x00, 0x01, 0x19, 0x55, 0x1f };
+    /* the layout of a plain Error, without the WritePropertyMultiple tags */
+    uint8_t plain[] = { 0x50, 0x0e, 0x10, 0x91, 0x02, 0x91, 0x28 };
+    BACNET_WRITE_PROPERTY_DATA wp_data = { 0 };
+    uint16_t n;
+
+    /* every truncated length is rejected */
+    for (n = 0; n < sizeof(apdu); n++) {
+        ct_test(pTest,
+            wpm_error_ack_decode_apdu(apdu, n, NULL, &wp_data) ==
+                BACNET_STATUS_ERROR);
+    }
+    ct_test(pTest,
+        wpm_error_ack_decode_apdu(plain, sizeof(plain), NULL, &wp_data) ==
+            BACNET_STATUS_ERROR);
+    ct_test(pTest,
+        wpm_error_ack_decode_apdu(NULL, sizeof(apdu), NULL, &wp_data) ==
+            BACNET_STATUS_ERROR);
+    ct_test(pTest,
+        wpm_error_ack_decode_apdu(apdu, sizeof(apdu), NULL, NULL) ==
+            BACNET_STATUS_ERROR);
+
+    /* another service */
+    apdu[2] = SERVICE_CONFIRMED_WRITE_PROPERTY;
+    ct_test(pTest,
+        wpm_error_ack_decode_apdu(apdu, sizeof(apdu), NULL, &wp_data) ==
+            BACNET_STATUS_ERROR);
+    apdu[2] = SERVICE_CONFIRMED_WRITE_PROP_MULTIPLE;
+
+    /* another PDU type */
+    apdu[0] = PDU_TYPE_REJECT;
+    ct_test(pTest,
+        wpm_error_ack_decode_apdu(apdu, sizeof(apdu), NULL, &wp_data) ==
+            BACNET_STATUS_ERROR);
+}
+
+#ifdef TEST_WRITE_PROPERTY_MULTIPLE
+int main(void)
+{
+    Test *pTest;
+    bool rc;
+
+    pTest = ct_create("BACnet WritePropertyMultiple", NULL);
+    /* individual tests */
+    rc = ct_addTestFunction(pTest, testWPMErrorAckCaptured);
+    assert(rc);
+    rc = ct_addTestFunction(pTest, testWPMErrorAckRoundTrip);
+    assert(rc);
+    rc = ct_addTestFunction(pTest, testWPMErrorAckInvalid);
+    assert(rc);
+
+    ct_setStream(pTest, stdout);
+    ct_run(pTest);
+    (void)ct_report(pTest);
+    ct_destroy(pTest);
+
+    return 0;
+}
+#endif /* TEST_WRITE_PROPERTY_MULTIPLE */
+#endif /* BAC_TEST */

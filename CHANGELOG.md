@@ -103,3 +103,9 @@
 
 - Add restart support
 - Add support for accepting SubscribeCOVProperty requests
+
+# What's Changed in v1.3.1
+
+- Decode the error class and code of a WritePropertyMultiple-Error, which is wrapped in context tag 0
+- Add wpm_error_ack_decode_apdu() to decode a WritePropertyMultiple-Error, including the firstFailedWriteAttempt
+- Add apdu_set_wpm_error_handler() for an error handler that also receives the firstFailedWriteAttempt

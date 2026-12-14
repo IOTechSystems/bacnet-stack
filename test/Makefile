@@ -7,7 +7,7 @@ all: abort address arf awf bvlc bvlc6 bacapp bacdcode bacerror bacint bacstr \
 	indtext keylist key lighting lso memcopy npdu proplist ptransfer \
 	rd reject ringbuf rp rpm sbuf timesync vmac \
 	bbmd bbmd6 objects \
-	whohas whois wp
+	whohas whois wp wpm
 
 clean: logfile
 	rm ${LOGFILE}
@@ -245,3 +245,8 @@ wp: logfile wp.mak
 	$(MAKE) -s -f wp.mak clean all
 	( ./wp >> ${LOGFILE} )
 	$(MAKE) -s -f wp.mak clean
+
+wpm: logfile wpm.mak
+	$(MAKE) -s -f wpm.mak clean all
+	( ./wpm >> ${LOGFILE} )
+	$(MAKE) -s -f wpm.mak clean
