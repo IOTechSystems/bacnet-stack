@@ -10,6 +10,14 @@ SRCS = $(SRC_DIR)/bacnet/bacdcode.c \
 	$(SRC_DIR)/bacnet/bacint.c \
 	$(SRC_DIR)/bacnet/bacstr.c \
 	$(SRC_DIR)/bacnet/bacreal.c \
+	$(SRC_DIR)/bacnet/datetime.c \
+	$(SRC_DIR)/bacnet/lighting.c \
+	$(SRC_DIR)/bacnet/bacapp.c \
+	$(SRC_DIR)/bacnet/bacdevobjpropref.c \
+	$(SRC_DIR)/bacnet/bactext.c \
+	$(SRC_DIR)/bacnet/indtext.c \
+	$(SRC_DIR)/bacnet/wpm.c \
+	$(SRC_DIR)/bacnet/timestamp.c \
 	$(SRC_DIR)/bacnet/npdu.c \
 	$(SRC_DIR)/bacnet/basic/service/h_apdu.c \
 	$(SRC_DIR)/bacnet/dcc.c \
