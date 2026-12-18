@@ -1650,6 +1650,38 @@ static void testEventChangeOfTimer(void)
             &Data.notificationParams.changeOfTimer.statusFlags,
             &Test_Data.notificationParams.changeOfTimer.statusFlags),
         NULL);
+    /* without the optional last-state-change, initial-timeout and
+       expiration-time, which are decoded as their defaults */
+    Data.notificationParams.changeOfTimer.lastStateChange =
+        TIMER_TRANSITION_MAX;
+    Data.notificationParams.changeOfTimer.initialTimeout = 0;
+    datetime_wildcard_set(
+        &Data.notificationParams.changeOfTimer.expirationTime);
+    memset(apdu, 0, MAX_APDU);
+    null_len = event_notify_encode_service_request(NULL, &Data);
+    apdu_len = event_notify_encode_service_request(&apdu[0], &Data);
+    zassert_equal(
+        apdu_len, null_len, "apdu_len=%d null_len=%d", apdu_len, null_len);
+    memset(&Test_Data, 0, sizeof(Test_Data));
+    test_len =
+        event_notify_decode_service_request(&apdu[0], apdu_len, &Test_Data);
+    zassert_equal(
+        apdu_len, test_len, "apdu_len=%d test_len=%d", apdu_len, test_len);
+    verifyBaseEventState();
+    zassert_equal(
+        Test_Data.notificationParams.changeOfTimer.lastStateChange,
+        TIMER_TRANSITION_MAX, NULL);
+    zassert_equal(
+        Test_Data.notificationParams.changeOfTimer.initialTimeout, 0, NULL);
+    zassert_true(
+        datetime_wildcard(
+            &Test_Data.notificationParams.changeOfTimer.expirationTime),
+        NULL);
+    zassert_equal(
+        datetime_compare(
+            &Data.notificationParams.changeOfTimer.updateTime,
+            &Test_Data.notificationParams.changeOfTimer.updateTime),
+        0, NULL);
 }
 
 /**

@@ -3083,16 +3083,19 @@ int event_notify_decode_service_request(
                     {
                         datetime_value = NULL;
                     }
-                    len = bacnet_datetime_context_decode(
-                        &apdu[apdu_len], apdu_size - apdu_len, 5,
-                        datetime_value);
-                    if (len > 0) {
-                        apdu_len += len;
-                    } else if (len == 0) {
+                    if (bacnet_is_opening_tag_number(
+                            &apdu[apdu_len], apdu_size - apdu_len, 5, &len)) {
+                        len = bacnet_datetime_context_decode(
+                            &apdu[apdu_len], apdu_size - apdu_len, 5,
+                            datetime_value);
+                        if (len > 0) {
+                            apdu_len += len;
+                        } else {
+                            return BACNET_STATUS_ERROR;
+                        }
+                    } else {
                         /* OPTIONAL - set default */
                         datetime_wildcard_set(datetime_value);
-                    } else {
-                        return BACNET_STATUS_ERROR;
                     }
                     break;
                 default:

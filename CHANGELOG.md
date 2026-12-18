@@ -48,6 +48,9 @@ forward from the v1.3 IOTech branch.
   decoded as NULL. Added unit tests.
 * Fixed decoding of COV notifications with array values, such as a
   Priority_Array, into caller linked values. Added a unit test.
+* Fixed decoding of a Change Of Timer event notification without the
+  optional expiration-time, which failed instead of setting the wildcard
+  default. Extended a unit test.
 
 ## [1.8.0] - 2026-12-08
 
