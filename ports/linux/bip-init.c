@@ -33,6 +33,14 @@
 #include "bacnet/basic/bbmd/h_bbmd.h"
 #include "bacport.h"
 
+/* Bind the BACnet/IP sockets to the network interface (SO_BINDTODEVICE),
+   so that they send through it even without a default gateway. When 0,
+   they send by the routing table, and so can reach a device through
+   another interface, such as a container bridge. */
+#ifndef BACNET_IP_BIND_TO_DEVICE
+#define BACNET_IP_BIND_TO_DEVICE 1
+#endif
+
 /* unix sockets */
 static int BIP_Socket = -1;
 static int BIP_Broadcast_Socket = -1;
@@ -972,6 +980,7 @@ static int createSocket(const struct sockaddr_in *sin)
         close(sock_fd);
         return status;
     }
+#if BACNET_IP_BIND_TO_DEVICE
     /* Bind to the proper interface to send without default gateway */
     status = setsockopt(
         sock_fd, SOL_SOCKET, SO_BINDTODEVICE, BIP_Interface_Name,
@@ -981,6 +990,7 @@ static int createSocket(const struct sockaddr_in *sin)
             perror("SO_BINDTODEVICE: ");
         }
     }
+#endif
     /* bind the socket to the local port number and IP address */
     status =
         bind(sock_fd, (const struct sockaddr *)sin, sizeof(struct sockaddr));
