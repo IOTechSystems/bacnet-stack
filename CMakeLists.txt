@@ -131,6 +131,18 @@ if(BACNET_DEFINES)
   add_compile_definitions(${BACNET_DEFINES})
 endif()
 
+set(
+  BACNET_PRINT_ENABLED
+  "1"
+  CACHE STRING
+  "PRINT_ENABLED value for the library: 1 to print diagnostics, 0 not to")
+
+set(
+  BACNET_STACK_OUTPUT_NAME
+  ""
+  CACHE STRING
+  "Library file base name, given the major and minor version (e.g. bacnet-ip gives bacnet-ip-1.8), or empty for bacnet-stack")
+
 set(BACNET_PROTOCOL_REVISION 28)
 
 if(NOT CMAKE_BUILD_TYPE)
@@ -786,6 +798,13 @@ if(BUILD_SHARED_LIBS)
     PROPERTIES
       C_VISIBILITY_PRESET hidden)
 endif()
+if(BACNET_STACK_OUTPUT_NAME)
+  set_target_properties(
+    ${PROJECT_NAME}
+    PROPERTIES
+      OUTPUT_NAME
+        "${BACNET_STACK_OUTPUT_NAME}-${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
+endif()
 target_compile_definitions(
   ${PROJECT_NAME}
   PUBLIC
@@ -806,7 +825,7 @@ target_compile_definitions(
   $<$<NOT:$<BOOL:${BUILD_SHARED_LIBS}>>:BACNET_STACK_STATIC_DEFINE>
   $<$<BOOL:${INTRINSIC_REPORTING}>:INTRINSIC_REPORTING>
   PRIVATE
-  PRINT_ENABLED=1)
+  PRINT_ENABLED=${BACNET_PRINT_ENABLED})
 
 if(BACDL_BSC)
   target_link_libraries(${PROJECT_NAME} PUBLIC Threads::Threads ${LIB_WEBSOCKETS_LIBRARIES} )
@@ -1491,6 +1510,8 @@ message(STATUS "BACNET: CMAKE_CXX_COMPILER_VERSION:.....\"${CMAKE_CXX_COMPILER_V
 message(STATUS "BACNET: CMAKE_BUILD_TYPE:...............\"${CMAKE_BUILD_TYPE}\"")
 message(STATUS "BACNET: CMAKE_INSTALL_PREFIX:...........\"${CMAKE_INSTALL_PREFIX}\"")
 message(STATUS "BACNET: BACNET_PROTOCOL_REVISION:.......\"${BACNET_PROTOCOL_REVISION}\"")
+message(STATUS "BACNET: BACNET_STACK_OUTPUT_NAME:.......\"${BACNET_STACK_OUTPUT_NAME}\"")
+message(STATUS "BACNET: BACNET_PRINT_ENABLED:...........\"${BACNET_PRINT_ENABLED}\"")
 message(STATUS "BACNET: Selected datalinks:")
 message(STATUS "BACNET: BACDL_BIP6:.....................\"${BACDL_BIP6}\"")
 message(STATUS "BACNET: BACDL_BIP:......................\"${BACDL_BIP}\"")
