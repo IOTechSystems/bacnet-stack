@@ -407,6 +407,71 @@ void apdu_set_reject_handler(reject_function pFunction)
     Reject_Function = pFunction;
 }
 
+static apdu_tsm_match_function TSM_Match_Function;
+static apdu_tsm_free_function TSM_Free_Function;
+
+/**
+ * @brief Set functions with which the application manages the invoke IDs
+ *  of the confirmed requests that it sends, in place of the Transaction
+ *  State Machine (TSM). An application that keeps its own invoke IDs, for
+ *  example a set for each device it talks to, uses them so that a reply
+ *  is handled only when it is from the device the request was sent to.
+ *
+ *  When they are set, a SimpleACK, ComplexACK, Error, Reject or Abort is
+ *  handled only if match_function returns true for its invoke ID and
+ *  source, and free_function is then called to release the invoke ID.
+ *  The TSM is not used for these replies, and a SegmentACK frees nothing.
+ *
+ * @param match_function  Function that checks an invoke ID and source,
+ *  or NULL to use the TSM
+ * @param free_function  Function that releases an invoke ID, or NULL to
+ *  use the TSM
+ */
+void apdu_set_tsm_handlers(
+    apdu_tsm_match_function match_function,
+    apdu_tsm_free_function free_function)
+{
+    if (match_function && free_function) {
+        TSM_Match_Function = match_function;
+        TSM_Free_Function = free_function;
+    } else {
+        TSM_Match_Function = NULL;
+        TSM_Free_Function = NULL;
+    }
+}
+
+#if !BACNET_SVC_SERVER
+/**
+ * @brief Check that a reply is for a confirmed request that is waiting
+ * @param invoke_id  Invoke ID of the reply
+ * @param src  Source of the reply
+ * @return true if the reply is for a request sent to src
+ */
+static bool
+apdu_invoke_id_source_match(uint8_t invoke_id, const BACNET_ADDRESS *src)
+{
+    if (TSM_Match_Function) {
+        return TSM_Match_Function(invoke_id, src);
+    }
+    return tsm_invoke_id_source_match(invoke_id, src);
+}
+
+/**
+ * @brief Release the invoke ID of a confirmed request that was replied to
+ * @param invoke_id  Invoke ID of the reply
+ * @param src  Source of the reply
+ */
+static void apdu_invoke_id_free(uint8_t invoke_id, const BACNET_ADDRESS *src)
+{
+    if (TSM_Free_Function) {
+        TSM_Free_Function(invoke_id, src);
+    } else {
+        (void)src;
+        tsm_free_invoke_id(invoke_id);
+    }
+}
+#endif
+
 /**
  * @brief Decode the given confirmed service request from the received data.
  *
@@ -645,12 +710,12 @@ void apdu_handler(
             invoke_id = apdu[1];
             service_choice = apdu[2];
             if (apdu_confirmed_simple_ack_service(service_choice)) {
-                if (tsm_invoke_id_source_match(invoke_id, src)) {
+                if (apdu_invoke_id_source_match(invoke_id, src)) {
                     if (Confirmed_ACK_Function[service_choice].simple != NULL) {
                         Confirmed_ACK_Function[service_choice].simple(
                             src, invoke_id);
                     }
-                    tsm_free_invoke_id(invoke_id);
+                    apdu_invoke_id_free(invoke_id, src);
                 }
             }
             break;
@@ -675,7 +740,7 @@ void apdu_handler(
             service_request_len = apdu_len - (uint16_t)len;
             service_request = &apdu[len];
             if (!apdu_confirmed_simple_ack_service(service_choice)) {
-                if (tsm_invoke_id_source_match(invoke_id, src)) {
+                if (apdu_invoke_id_source_match(invoke_id, src)) {
                     if (service_choice < MAX_BACNET_CONFIRMED_SERVICE) {
                         if (Confirmed_ACK_Function[service_choice].complex !=
                             NULL) {
@@ -684,14 +749,16 @@ void apdu_handler(
                                 &service_ack_data);
                         }
                     }
-                    tsm_free_invoke_id(invoke_id);
+                    apdu_invoke_id_free(invoke_id, src);
                 }
             }
             break;
         case PDU_TYPE_SEGMENT_ACK:
             /* FIXME: what about a denial of service attack here?
                 we could check src to see if that matched the tsm */
-            tsm_free_invoke_id(invoke_id);
+            if (!TSM_Free_Function) {
+                tsm_free_invoke_id(invoke_id);
+            }
             break;
         case PDU_TYPE_ERROR:
             if (apdu_len < 3) {
@@ -702,7 +769,7 @@ void apdu_handler(
             /* prepare the service request buffer and length */
             service_request_len = apdu_len - 3;
             service_request = &apdu[3];
-            if (tsm_invoke_id_source_match(invoke_id, src)) {
+            if (apdu_invoke_id_source_match(invoke_id, src)) {
                 if (apdu_complex_error(service_choice)) {
                     if (Error_Function[service_choice].complex) {
                         Error_Function[service_choice].complex(
@@ -719,7 +786,7 @@ void apdu_handler(
                             (BACNET_ERROR_CODE)error_code);
                     }
                 }
-                tsm_free_invoke_id(invoke_id);
+                apdu_invoke_id_free(invoke_id, src);
             }
             break;
         case PDU_TYPE_REJECT:
@@ -728,11 +795,11 @@ void apdu_handler(
             }
             invoke_id = apdu[1];
             reason = apdu[2];
-            if (tsm_invoke_id_source_match(invoke_id, src)) {
+            if (apdu_invoke_id_source_match(invoke_id, src)) {
                 if (Reject_Function) {
                     Reject_Function(src, invoke_id, reason);
                 }
-                tsm_free_invoke_id(invoke_id);
+                apdu_invoke_id_free(invoke_id, src);
             }
             break;
         case PDU_TYPE_ABORT:
@@ -742,11 +809,11 @@ void apdu_handler(
             server = apdu[0] & 0x01;
             invoke_id = apdu[1];
             reason = apdu[2];
-            if (tsm_invoke_id_source_match(invoke_id, src)) {
+            if (apdu_invoke_id_source_match(invoke_id, src)) {
                 if (Abort_Function) {
                     Abort_Function(src, invoke_id, reason, server);
                 }
-                tsm_free_invoke_id(invoke_id);
+                apdu_invoke_id_free(invoke_id, src);
             }
             break;
 #endif

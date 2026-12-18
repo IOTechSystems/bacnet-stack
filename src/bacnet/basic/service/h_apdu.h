@@ -83,6 +83,15 @@ typedef void (*abort_function)(
 typedef void (*reject_function)(
     BACNET_ADDRESS *src, uint8_t invoke_id, uint8_t reject_reason);
 
+/* application invoke ID check: returns true if the invoke ID is one of a
+   confirmed request that the application sent to src and is waiting on */
+typedef bool (*apdu_tsm_match_function)(
+    uint8_t invoke_id, const BACNET_ADDRESS *src);
+
+/* application invoke ID release, after the reply from src was handled */
+typedef void (*apdu_tsm_free_function)(
+    uint8_t invoke_id, const BACNET_ADDRESS *src);
+
 BACNET_STACK_EXPORT
 void apdu_set_confirmed_ack_handler(
     BACNET_CONFIRMED_SERVICE service_choice, confirmed_ack_function pFunction);
@@ -137,6 +146,11 @@ void apdu_set_abort_handler(abort_function pFunction);
 
 BACNET_STACK_EXPORT
 void apdu_set_reject_handler(reject_function pFunction);
+
+BACNET_STACK_EXPORT
+void apdu_set_tsm_handlers(
+    apdu_tsm_match_function match_function,
+    apdu_tsm_free_function free_function);
 
 BACNET_STACK_EXPORT
 uint16_t apdu_decode_confirmed_service_request(

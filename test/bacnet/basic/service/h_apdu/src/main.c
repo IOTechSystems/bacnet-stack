@@ -12,6 +12,7 @@
 /* BACnet Stack defines - first */
 #include "bacnet/bacdef.h"
 /* BACnet Stack API */
+#include "bacnet/bacaddr.h"
 #include "bacnet/bacerror.h"
 #include "bacnet/npdu.h"
 #include "bacnet/basic/service/h_apdu.h"
@@ -311,6 +312,182 @@ static void testAbortSourceMatch(void)
     apdu_set_abort_handler(NULL);
 }
 
+/* invoke IDs kept by the application, one set for each peer */
+struct app_transaction {
+    BACNET_ADDRESS dest;
+    uint8_t invoke_id;
+    bool pending;
+};
+static struct app_transaction App_Transactions[2];
+static unsigned App_Match_Calls;
+static unsigned App_Free_Calls;
+
+static bool app_tsm_match(uint8_t invoke_id, const BACNET_ADDRESS *src)
+{
+    unsigned i;
+
+    App_Match_Calls++;
+    for (i = 0; i < ARRAY_SIZE(App_Transactions); i++) {
+        if (App_Transactions[i].pending &&
+            (App_Transactions[i].invoke_id == invoke_id) &&
+            bacnet_address_same(&App_Transactions[i].dest, src)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void app_tsm_free(uint8_t invoke_id, const BACNET_ADDRESS *src)
+{
+    unsigned i;
+
+    App_Free_Calls++;
+    for (i = 0; i < ARRAY_SIZE(App_Transactions); i++) {
+        if ((App_Transactions[i].invoke_id == invoke_id) &&
+            bacnet_address_same(&App_Transactions[i].dest, src)) {
+            App_Transactions[i].pending = false;
+        }
+    }
+}
+
+static uint16_t reply_encode(
+    uint8_t *apdu,
+    size_t apdu_size,
+    BACNET_PDU_TYPE pdu_type,
+    uint8_t invoke_id)
+{
+    int len = 3;
+
+    zassert_true(apdu_size >= 16, NULL);
+    apdu[0] = pdu_type;
+    apdu[1] = invoke_id;
+    switch (pdu_type) {
+        case PDU_TYPE_SIMPLE_ACK:
+            apdu[2] = SERVICE_CONFIRMED_WRITE_PROPERTY;
+            break;
+        case PDU_TYPE_COMPLEX_ACK:
+            apdu[2] = SERVICE_CONFIRMED_READ_PROPERTY;
+            break;
+        case PDU_TYPE_ERROR:
+            len = bacerror_encode_apdu(
+                apdu, invoke_id, SERVICE_CONFIRMED_WRITE_PROPERTY,
+                ERROR_CLASS_OBJECT, ERROR_CODE_UNKNOWN_OBJECT);
+            break;
+        case PDU_TYPE_REJECT:
+            apdu[2] = REJECT_REASON_OTHER;
+            break;
+        case PDU_TYPE_ABORT:
+            apdu[2] = ABORT_REASON_OTHER;
+            break;
+        default:
+            break;
+    }
+
+    return (uint16_t)len;
+}
+
+#if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(h_apdu_tests, testApplicationTsmHandlers)
+#else
+static void testApplicationTsmHandlers(void)
+#endif
+{
+    const BACNET_PDU_TYPE pdu_types[] = { PDU_TYPE_SIMPLE_ACK,
+                                          PDU_TYPE_COMPLEX_ACK, PDU_TYPE_ERROR,
+                                          PDU_TYPE_REJECT, PDU_TYPE_ABORT };
+    const uint8_t invoke_id = 5;
+    BACNET_ADDRESS dest;
+    BACNET_ADDRESS other;
+    BACNET_ADDRESS foreign;
+    uint8_t apdu[16];
+    uint16_t apdu_len;
+    uint8_t stack_invoke_id;
+    unsigned i;
+
+    address_set(&dest, 10);
+    address_set(&other, 11);
+    address_set(&foreign, 99);
+    apdu_set_confirmed_simple_ack_handler(
+        SERVICE_CONFIRMED_WRITE_PROPERTY, simple_ack_handler);
+    apdu_set_confirmed_ack_handler(
+        SERVICE_CONFIRMED_READ_PROPERTY, complex_ack_handler);
+    apdu_set_error_handler(SERVICE_CONFIRMED_WRITE_PROPERTY, error_handler);
+    apdu_set_reject_handler(reject_handler);
+    apdu_set_abort_handler(abort_handler);
+    /* a request pending in the TSM: the application handlers bypass it */
+    stack_invoke_id = pending_invoke_id(&dest);
+    apdu_set_tsm_handlers(app_tsm_match, app_tsm_free);
+    for (i = 0; i < ARRAY_SIZE(pdu_types); i++) {
+        /* the same invoke ID is pending with two peers */
+        App_Transactions[0].dest = dest;
+        App_Transactions[0].invoke_id = invoke_id;
+        App_Transactions[0].pending = true;
+        App_Transactions[1].dest = other;
+        App_Transactions[1].invoke_id = invoke_id;
+        App_Transactions[1].pending = true;
+        Handler_Calls = 0;
+        App_Match_Calls = 0;
+        App_Free_Calls = 0;
+        /* a reply from a peer that was not sent the request is dropped */
+        apdu_len = reply_encode(apdu, sizeof(apdu), pdu_types[i], invoke_id);
+        apdu_handler(&foreign, apdu, apdu_len);
+        zassert_equal(Handler_Calls, 0, NULL);
+        zassert_equal(App_Match_Calls, 1, NULL);
+        zassert_equal(App_Free_Calls, 0, NULL);
+        /* a reply with an invoke ID that is not pending is dropped */
+        apdu_len =
+            reply_encode(apdu, sizeof(apdu), pdu_types[i], invoke_id + 1);
+        apdu_handler(&dest, apdu, apdu_len);
+        zassert_equal(Handler_Calls, 0, NULL);
+        zassert_equal(App_Free_Calls, 0, NULL);
+        /* each peer's reply is handled and frees only its own invoke ID */
+        apdu_len = reply_encode(apdu, sizeof(apdu), pdu_types[i], invoke_id);
+        apdu_handler(&dest, apdu, apdu_len);
+        zassert_equal(Handler_Calls, 1, NULL);
+        zassert_equal(App_Free_Calls, 1, NULL);
+        zassert_false(App_Transactions[0].pending, NULL);
+        zassert_true(App_Transactions[1].pending, NULL);
+        apdu_handler(&other, apdu, apdu_len);
+        zassert_equal(Handler_Calls, 2, NULL);
+        zassert_equal(App_Free_Calls, 2, NULL);
+        zassert_false(App_Transactions[1].pending, NULL);
+        /* a repeated reply is dropped once the invoke ID is free */
+        apdu_handler(&dest, apdu, apdu_len);
+        zassert_equal(Handler_Calls, 2, NULL);
+        zassert_equal(App_Free_Calls, 2, NULL);
+        /* the TSM is not consulted or changed */
+        apdu_len =
+            reply_encode(apdu, sizeof(apdu), pdu_types[i], stack_invoke_id);
+        apdu_handler(&dest, apdu, apdu_len);
+        zassert_equal(Handler_Calls, 2, NULL);
+        zassert_false(tsm_invoke_id_free(stack_invoke_id), NULL);
+    }
+    /* a SegmentACK frees nothing */
+    App_Free_Calls = 0;
+    apdu[0] = PDU_TYPE_SEGMENT_ACK;
+    apdu[1] = stack_invoke_id;
+    apdu_handler(&dest, apdu, 4);
+    zassert_equal(App_Free_Calls, 0, NULL);
+    /* both functions are needed: one alone restores the TSM */
+    apdu_set_tsm_handlers(app_tsm_match, NULL);
+    Handler_Calls = 0;
+    App_Match_Calls = 0;
+    apdu_len =
+        reply_encode(apdu, sizeof(apdu), PDU_TYPE_SIMPLE_ACK, stack_invoke_id);
+    apdu_handler(&dest, apdu, apdu_len);
+    zassert_equal(App_Match_Calls, 0, NULL);
+    zassert_equal(Handler_Calls, 1, NULL);
+    zassert_true(tsm_invoke_id_free(stack_invoke_id), NULL);
+
+    apdu_set_tsm_handlers(NULL, NULL);
+    apdu_set_confirmed_simple_ack_handler(
+        SERVICE_CONFIRMED_WRITE_PROPERTY, NULL);
+    apdu_set_confirmed_ack_handler(SERVICE_CONFIRMED_READ_PROPERTY, NULL);
+    apdu_set_error_handler(SERVICE_CONFIRMED_WRITE_PROPERTY, NULL);
+    apdu_set_reject_handler(NULL);
+    apdu_set_abort_handler(NULL);
+}
+
 #if defined(CONFIG_ZTEST_NEW_API)
 ZTEST_SUITE(h_apdu_tests, NULL, NULL, NULL, NULL, NULL);
 #else
@@ -323,7 +500,8 @@ void test_main(void)
         ztest_unit_test(testComplexAckSourceMatch),
         ztest_unit_test(testErrorSourceMatch),
         ztest_unit_test(testRejectSourceMatch),
-        ztest_unit_test(testAbortSourceMatch));
+        ztest_unit_test(testAbortSourceMatch),
+        ztest_unit_test(testApplicationTsmHandlers));
 
     ztest_run_test_suite(h_apdu_tests);
 }
