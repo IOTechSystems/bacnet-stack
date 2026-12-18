@@ -58,6 +58,8 @@ static bool BIP_Broadcast_Binding_Address_Override;
 static struct in_addr BIP_Broadcast_Binding_Address;
 /* enable debugging */
 static bool BIP_Debug = false;
+/* status of the last bip_receive() */
+static dl_rc BIP_Receive_Status = DL_UNINIT;
 /* interface name */
 static char BIP_Interface_Name[IF_NAMESIZE] = { 0 };
 
@@ -389,9 +391,11 @@ uint16_t bip_receive(
     int offset = 0;
     uint16_t i = 0;
     int socket;
+    int poll_rc;
 
     /* Make sure the socket is open */
     if (BIP_Socket < 0) {
+        BIP_Receive_Status = DL_UNINIT;
         return 0;
     }
     /* we could just use a non-blocking socket, but that consumes all
@@ -408,7 +412,8 @@ uint16_t bip_receive(
     fds[1].revents = 0;
 
     /* see if there is a packet for us */
-    if (poll(fds, 2, (int)timeout) > 0) {
+    poll_rc = poll(fds, 2, (int)timeout);
+    if (poll_rc > 0) {
         socket = (fds[0].revents & (POLLIN | POLLERR | POLLHUP | POLLNVAL))
             ? BIP_Socket
             : BIP_Broadcast_Socket;
@@ -416,20 +421,25 @@ uint16_t bip_receive(
             socket, (char *)&npdu[0], max_npdu, 0, (struct sockaddr *)&sin,
             &sin_len);
     } else {
+        BIP_Receive_Status = (poll_rc == 0) ? DL_SEL_TIMEOUT : DL_SEL_ERROR;
         return 0;
     }
     /* See if there is a problem */
     if (received_bytes < 0) {
+        BIP_Receive_Status = DL_RCV_ERROR;
         return 0;
     }
     /* no problem, just no bytes */
     if (received_bytes == 0) {
+        BIP_Receive_Status = DL_RCV_NODATA;
         return 0;
     }
     /* the signature of a BACnet/IPv packet */
     if (npdu[0] != BVLL_TYPE_BACNET_IP) {
+        BIP_Receive_Status = DL_RCV_NOTBACNET;
         return 0;
     }
+    BIP_Receive_Status = DL_OK;
     /* Erase up to 16 bytes after the received bytes as safety margin to
      * ensure that the decoding functions will run into a 'safe field'
      * of zero, if for any reason they would overrun, when parsing the
@@ -470,11 +480,23 @@ uint16_t bip_receive(
                 debug_fprintf(stderr, "BIP: NPDU dropped!\n");
                 fflush(stderr);
             }
+            BIP_Receive_Status = DL_RCV_TOOLONG;
             npdu_len = 0;
         }
     }
 
     return npdu_len;
+}
+
+/**
+ * @brief Get the status of the last call to bip_receive(), which returns
+ *  zero bytes both when nothing arrived in time and when something failed.
+ *  Not thread safe: call it from the thread that calls bip_receive().
+ * @return status of the last receive
+ */
+dl_rc bip_receive_status(void)
+{
+    return BIP_Receive_Status;
 }
 
 /**

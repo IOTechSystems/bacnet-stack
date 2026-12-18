@@ -18,6 +18,7 @@
 /* BACnet Stack API */
 #include "bacnet/basic/sys/ringbuf.h"
 #include "bacnet/datalink/mstpdef.h"
+#include "bacnet/datalink/dlstatus.h"
 #include "bacnet/npdu.h"
 
 /* defines specific to MS/TP */
@@ -145,6 +146,9 @@ uint16_t dlmstp_receive(
     uint8_t *pdu, /* PDU data */
     uint16_t max_pdu, /* amount of space available in the PDU  */
     unsigned timeout); /* milliseconds to wait for a packet */
+
+BACNET_STACK_EXPORT
+dl_rc dlmstp_receive_status(void);
 
 /* This parameter represents the value of the Max_Info_Frames property of */
 /* the node's Device object. The value of Max_Info_Frames specifies the */

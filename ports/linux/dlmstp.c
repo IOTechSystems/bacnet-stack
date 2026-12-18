@@ -77,6 +77,8 @@ static dlmstp_hook_frame_rx_complete_cb Valid_Frame_Not_For_Us_Rx_Callback;
 static dlmstp_hook_frame_rx_complete_cb Invalid_Frame_Rx_Callback;
 static DLMSTP_STATISTICS DLMSTP_Statistics;
 static bool DLMSTP_Initialized;
+/* status of the last dlmstp_receive() */
+static dl_rc DLMSTP_Receive_Status = DL_UNINIT;
 
 /**
  * @brief Cleanup the MS/TP datalink
@@ -375,6 +377,11 @@ uint16_t dlmstp_receive(
     struct timespec abstime;
     DLMSTP_PACKET *pkt;
 
+    if (!DLMSTP_Initialized) {
+        DLMSTP_Receive_Status = DL_UNINIT;
+        return 0;
+    }
+    DLMSTP_Receive_Status = DL_SEL_TIMEOUT;
     pthread_mutex_lock(&Receive_Packet_Mutex);
     /* peek first - a packet may already be queued, in which case
        waiting on the condition variable would miss its signal and
@@ -397,7 +404,9 @@ uint16_t dlmstp_receive(
     /* see if there is a packet available, and a place
        to put the reply (if necessary) and process it */
     if (pkt) {
+        DLMSTP_Receive_Status = DL_RCV_NODATA;
         if (pkt->pdu_len) {
+            DLMSTP_Receive_Status = DL_OK;
             DLMSTP_Statistics.receive_pdu_counter++;
             if (src) {
                 memmove(src, &pkt->address, sizeof(pkt->address));
@@ -405,6 +414,7 @@ uint16_t dlmstp_receive(
             pdu_len = pkt->pdu_len;
             if (pdu_len > max_pdu) {
                 /* PDU is too large - drop it rather than truncate */
+                DLMSTP_Receive_Status = DL_RCV_TOOLONG;
                 pdu_len = 0;
             } else if (pdu) {
                 memmove(pdu, &pkt->pdu, pdu_len);
@@ -416,6 +426,17 @@ uint16_t dlmstp_receive(
     pthread_mutex_unlock(&Receive_Packet_Mutex);
 
     return pdu_len;
+}
+
+/**
+ * @brief Get the status of the last call to dlmstp_receive(), which returns
+ *  zero bytes both when nothing arrived in time and when something failed.
+ *  Not thread safe: call it from the thread that calls dlmstp_receive().
+ * @return status of the last receive
+ */
+dl_rc dlmstp_receive_status(void)
+{
+    return DLMSTP_Receive_Status;
 }
 
 /**

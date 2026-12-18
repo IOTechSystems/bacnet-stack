@@ -226,12 +226,49 @@ static void test_dlmstp_send_pdu_queue_status(void)
     dlmstp_cleanup();
 }
 
+/**
+ * @brief dlmstp_receive_status() tells why dlmstp_receive() returned no PDU
+ */
+static void test_dlmstp_receive_status(void)
+{
+    struct mstp_port_struct_t mstp_port = { 0 };
+    uint8_t input[4] = { 1, 2, 3, 4 };
+    uint8_t out[4];
+    BACNET_ADDRESS src = { 0 };
+
+    /* the datalink is not initialized: its queue is not touched */
+    zassert_equal(dlmstp_receive(&src, out, sizeof(out), 10), 0, NULL);
+    zassert_equal(dlmstp_receive_status(), DL_UNINIT, NULL);
+
+    dlmstp_set_mac_address(12);
+    zassert_true(dlmstp_init(NULL), NULL);
+    zassert_equal(dlmstp_receive(&src, out, sizeof(out), 10), 0, NULL);
+    zassert_equal(dlmstp_receive_status(), DL_SEL_TIMEOUT, NULL);
+
+    mstp_port.InputBuffer = input;
+    mstp_port.DataLength = sizeof(input);
+    mstp_port.SourceAddress = 7;
+    zassert_true(MSTP_Put_Receive(&mstp_port) > 0, NULL);
+    zassert_equal(
+        dlmstp_receive(&src, out, sizeof(out), 0), sizeof(input), NULL);
+    zassert_equal(dlmstp_receive_status(), DL_OK, NULL);
+
+    zassert_true(MSTP_Put_Receive(&mstp_port) > 0, NULL);
+    zassert_equal(dlmstp_receive(&src, out, 2, 0), 0, NULL);
+    zassert_equal(dlmstp_receive_status(), DL_RCV_TOOLONG, NULL);
+
+    dlmstp_cleanup();
+    zassert_equal(dlmstp_receive(&src, out, sizeof(out), 0), 0, NULL);
+    zassert_equal(dlmstp_receive_status(), DL_UNINIT, NULL);
+}
+
 void test_main(void)
 {
     ztest_test_suite(
         dlmstp_test, ztest_unit_test(test_dlmstp_receive_respects_max_pdu),
         ztest_unit_test(test_dlmstp_receive_no_wait_when_already_queued),
         ztest_unit_test(test_dlmstp_high_mac_cleanup_does_not_hang),
-        ztest_unit_test(test_dlmstp_send_pdu_queue_status));
+        ztest_unit_test(test_dlmstp_send_pdu_queue_status),
+        ztest_unit_test(test_dlmstp_receive_status));
     ztest_run_test_suite(dlmstp_test);
 }
