@@ -13,6 +13,38 @@ The git repositories are hosted at the following sites:
 * <https://bacnet.sourceforge.net/>
 * <https://github.com/bacnet-stack/bacnet-stack/>
 
+## IOTech changes to 1.8.0
+
+Changes on the IOTech branch for the XRT BACnet device service, carried
+forward from the v1.3 IOTech branch.
+
+### Added
+
+* Added apdu_set_tsm_handlers(), with which an application checks and
+  releases the invoke IDs of the replies to its confirmed requests in place
+  of the Transaction State Machine, so that it can keep a set of invoke IDs
+  for each device. Added a unit test.
+* Added bip_receive_status() and dlmstp_receive_status() to the Linux
+  ports, mapped as datalink_receive_status(), which tell why the last
+  receive returned no PDU. Added unit tests.
+* Added the BACNET_PRINT_ENABLED and BACNET_STACK_OUTPUT_NAME CMake
+  cache variables, and the cmake/iotech-bacnet-ip.cmake and
+  cmake/iotech-bacnet-mstp.cmake initial cache files for the libbacnet-ip
+  and libbacnet-mstp libraries.
+
+### Changed
+
+* Changed the default vendor identifier to 1313 and vendor name to IOTech.
+* Enabled the parameters of every optional event notification type.
+
+### Fixed
+
+* Fixed decoding of context tagged values of unknown properties, which are
+  now skipped and marked as ABSTRACT-SYNTAX instead of failing or being
+  decoded as NULL. Added unit tests.
+* Fixed decoding of COV notifications with array values, such as a
+  Priority_Array, into caller linked values. Added a unit test.
+
 ## [1.8.0] - 2026-12-08
 
 ### Security
