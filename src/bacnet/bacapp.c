@@ -1679,6 +1679,55 @@ int bacapp_decode_application_tag_value(
 }
 
 /**
+ * @brief Skip over a context tagged value of a property whose datatype is
+ *  not known, so that the values after it can still be decoded.
+ *  The value is not stored: it is marked as ABSTRACT-SYNTAX.
+ * @param apdu - buffer of data to be decoded
+ * @param apdu_size - number of bytes in the buffer
+ * @param value - marked as an undecoded value, or NULL
+ * @return number of bytes skipped, or BACNET_STATUS_ERROR
+ */
+static int decode_unknown_context_value(
+    const uint8_t *apdu, int apdu_size, BACNET_APPLICATION_DATA_VALUE *value)
+{
+    BACNET_TAG tag = { 0 };
+    int apdu_len;
+    int len;
+
+    len = bacnet_tag_decode(apdu, apdu_size, &tag);
+    if ((len <= 0) || tag.application || tag.closing) {
+        return BACNET_STATUS_ERROR;
+    }
+    if (tag.opening) {
+        /* constructed: skip to the matching closing tag */
+        apdu_len = bacnet_enclosed_data_length(apdu, apdu_size);
+        if (apdu_len < 0) {
+            return BACNET_STATUS_ERROR;
+        }
+        apdu_len += len;
+        len = bacnet_tag_decode(&apdu[apdu_len], apdu_size - apdu_len, &tag);
+        if ((len <= 0) || !tag.closing) {
+            return BACNET_STATUS_ERROR;
+        }
+        apdu_len += len;
+    } else {
+        /* primitive: skip its content */
+        if (tag.len_value_type > (uint32_t)(apdu_size - len)) {
+            return BACNET_STATUS_ERROR;
+        }
+        apdu_len = len + (int)tag.len_value_type;
+    }
+    if (value) {
+        value->tag = BACNET_APPLICATION_TAG_ABSTRACT_SYNTAX;
+        value->context_specific = true;
+        value->context_tag = tag.number;
+        value->next = NULL;
+    }
+
+    return apdu_len;
+}
+
+/**
  * @brief Decodes a well-known, possibly complex property value
  *  or array property.
  *  Used to reverse operations in bacapp_encode_application_data.
@@ -1739,6 +1788,9 @@ int bacapp_decode_known_array_property(
         if (tag != -1) {
             apdu_len = bacapp_decode_application_tag_value(
                 apdu, apdu_size, tag, value);
+        } else if (IS_CONTEXT_SPECIFIC(*apdu)) {
+            /* a context tagged value of a property not known here */
+            apdu_len = decode_unknown_context_value(apdu, apdu_size, value);
         } else {
             apdu_len = bacapp_decode_application_data(apdu, apdu_size, value);
         }

@@ -2234,6 +2234,73 @@ static void test_bacapp_action_list_entry(void)
 }
 
 /**
+ * @brief Test that a context tagged value of a property whose datatype
+ *  is not known is skipped and marked as ABSTRACT-SYNTAX, so that the
+ *  values after it can still be decoded
+ */
+#if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(bacapp_tests, test_bacapp_decode_unknown_context_value)
+#else
+static void test_bacapp_decode_unknown_context_value(void)
+#endif
+{
+    uint8_t apdu[MAX_APDU] = { 0 };
+    BACNET_APPLICATION_DATA_VALUE value = { 0 };
+    const BACNET_PROPERTY_ID property = (BACNET_PROPERTY_ID)600;
+    int apdu_len = 0, constructed_len = 0, primitive_len = 0, len = 0;
+
+    /* constructed: [0] { REAL, [1] Unsigned, [2] { Unsigned } } */
+    apdu_len += encode_opening_tag(&apdu[apdu_len], 0);
+    apdu_len += encode_application_real(&apdu[apdu_len], 1.5f);
+    apdu_len += encode_context_unsigned(&apdu[apdu_len], 1, 5);
+    apdu_len += encode_opening_tag(&apdu[apdu_len], 2);
+    apdu_len += encode_application_unsigned(&apdu[apdu_len], 6);
+    apdu_len += encode_closing_tag(&apdu[apdu_len], 2);
+    apdu_len += encode_closing_tag(&apdu[apdu_len], 0);
+    constructed_len = apdu_len;
+    /* primitive: [3] Unsigned */
+    apdu_len += encode_context_unsigned(&apdu[apdu_len], 3, 300);
+    primitive_len = apdu_len - constructed_len;
+    /* followed by an application tagged value */
+    apdu_len += encode_application_unsigned(&apdu[apdu_len], 7);
+
+    len = bacapp_decode_context_data(apdu, apdu_len, &value, property);
+    zassert_equal(len, constructed_len, NULL);
+    zassert_equal(value.tag, BACNET_APPLICATION_TAG_ABSTRACT_SYNTAX, NULL);
+    zassert_true(value.context_specific, NULL);
+    zassert_equal(value.context_tag, 0, NULL);
+
+    len = bacapp_decode_known_property(
+        &apdu[constructed_len], apdu_len - constructed_len, &value,
+        OBJECT_ANALOG_INPUT, property);
+    zassert_equal(len, primitive_len, NULL);
+    zassert_equal(value.tag, BACNET_APPLICATION_TAG_ABSTRACT_SYNTAX, NULL);
+    zassert_true(value.context_specific, NULL);
+    zassert_equal(value.context_tag, 3, NULL);
+
+    len = bacapp_decode_known_property(
+        &apdu[constructed_len + primitive_len],
+        apdu_len - constructed_len - primitive_len, &value, OBJECT_ANALOG_INPUT,
+        property);
+    zassert_true(len > 0, NULL);
+    zassert_equal(value.tag, BACNET_APPLICATION_TAG_UNSIGNED_INT, NULL);
+    zassert_equal(value.type.Unsigned_Int, 7, NULL);
+
+    /* a constructed value without its closing tag */
+    len =
+        bacapp_decode_context_data(apdu, constructed_len - 1, &value, property);
+    zassert_equal(len, BACNET_STATUS_ERROR, NULL);
+    /* a primitive value longer than the buffer */
+    len = bacapp_decode_context_data(
+        &apdu[constructed_len], primitive_len - 1, &value, property);
+    zassert_equal(len, BACNET_STATUS_ERROR, NULL);
+    /* a closing tag is not a value */
+    len = bacapp_decode_context_data(
+        &apdu[constructed_len - 1], 1, &value, property);
+    zassert_true(len <= 0, NULL);
+}
+
+/**
  * @}
  */
 
@@ -2254,6 +2321,7 @@ void test_main(void)
         ztest_unit_test(test_bacapp_encode_data_bounded),
         ztest_unit_test(test_bacapp_setpoint_reference_empty),
         ztest_unit_test(test_bacapp_action_list_entry),
+        ztest_unit_test(test_bacapp_decode_unknown_context_value),
         ztest_unit_test(test_bacapp_sprintf_epics),
         ztest_unit_test(test_parse_weeklyschedule),
         ztest_unit_test(testBACnetApplicationData),
