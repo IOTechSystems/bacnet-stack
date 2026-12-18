@@ -31,6 +31,10 @@ forward from the v1.3 IOTech branch.
   cache variables, and the cmake/iotech-bacnet-ip.cmake and
   cmake/iotech-bacnet-mstp.cmake initial cache files for the libbacnet-ip
   and libbacnet-mstp libraries.
+* Added the BACNET_IP_BIND_TO_DEVICE CMake option (default ON) for the Linux
+  BACnet/IP port. The IOTech builds turn it off, so that the BACnet/IP
+  sockets are not bound to the interface and send by the routing table, as
+  the 1.3 library did.
 
 ### Changed
 

@@ -15,5 +15,10 @@ set(BACNET_SEGMENTATION_ENABLED OFF CACHE BOOL "")
 set(BACNET_BACKUP_RESTORE OFF CACHE BOOL "")
 set(INTRINSIC_REPORTING OFF CACHE BOOL "")
 
+# send by the routing table rather than only through the BACnet/IP
+# interface, as the 1.3 library did, so that devices reached through another
+# interface (another network, a container bridge) can be read
+set(BACNET_IP_BIND_TO_DEVICE OFF CACHE BOOL "")
+
 # no diagnostic printing to stderr from the library
 set(BACNET_PRINT_ENABLED "0" CACHE STRING "")
