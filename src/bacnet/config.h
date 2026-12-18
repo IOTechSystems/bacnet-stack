@@ -136,6 +136,38 @@
 #define BACNET_VENDOR_NAME "IOTech"
 #endif
 
+/* IOTech: decode the parameters of every event notification type, for the
+   XRT BACnet device service. These options change the layout of
+   BACNET_EVENT_NOTIFICATION_DATA, so they are set here, where the library
+   and the applications built against its headers see the same values. */
+#if !defined(BACNET_EVENT_EXTENDED_ENABLED)
+#define BACNET_EVENT_EXTENDED_ENABLED 1
+#endif
+#if !defined(BACNET_EVENT_DOUBLE_OUT_OF_RANGE_ENABLED)
+#define BACNET_EVENT_DOUBLE_OUT_OF_RANGE_ENABLED 1
+#endif
+#if !defined(BACNET_EVENT_SIGNED_OUT_OF_RANGE_ENABLED)
+#define BACNET_EVENT_SIGNED_OUT_OF_RANGE_ENABLED 1
+#endif
+#if !defined(BACNET_EVENT_UNSIGNED_OUT_OF_RANGE_ENABLED)
+#define BACNET_EVENT_UNSIGNED_OUT_OF_RANGE_ENABLED 1
+#endif
+#if !defined(BACNET_EVENT_CHANGE_OF_CHARACTERSTRING_ENABLED)
+#define BACNET_EVENT_CHANGE_OF_CHARACTERSTRING_ENABLED 1
+#endif
+#if !defined(BACNET_EVENT_CHANGE_OF_STATUS_FLAGS_ENABLED)
+#define BACNET_EVENT_CHANGE_OF_STATUS_FLAGS_ENABLED 1
+#endif
+#if !defined(BACNET_EVENT_CHANGE_OF_RELIABILITY_ENABLED)
+#define BACNET_EVENT_CHANGE_OF_RELIABILITY_ENABLED 1
+#endif
+#if !defined(BACNET_EVENT_CHANGE_OF_DISCRETE_VALUE_ENABLED)
+#define BACNET_EVENT_CHANGE_OF_DISCRETE_VALUE_ENABLED 1
+#endif
+#if !defined(BACNET_EVENT_CHANGE_OF_TIMER_ENABLED)
+#define BACNET_EVENT_CHANGE_OF_TIMER_ENABLED 1
+#endif
+
 /* Max number of bytes in an APDU. */
 /* Typical sizes are 50, 128, 206, 480, 1024, and 1476 octets */
 /* This is used in constructing messages and to tell others our limits */
