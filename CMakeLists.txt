@@ -691,6 +691,7 @@ add_library(${PROJECT_NAME}
   src/bacnet/datalink/datalink.h
   src/bacnet/datalink/dlenv.c
   src/bacnet/datalink/dlenv.h
+  src/bacnet/datalink/dlstatus.h
   src/bacnet/datalink/dlmstp.h
   src/bacnet/datalink/ethernet.h
   $<$<BOOL:${BACDL_MSTP}>:src/bacnet/datalink/mstp.c>
