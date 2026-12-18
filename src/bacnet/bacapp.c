@@ -5969,6 +5969,7 @@ int bacapp_object_property_value_decode(
     BACNET_PROPERTY_ID property_identifier = PROP_ALL;
     uint32_t array_index = BACNET_ARRAY_ALL;
     BACNET_APPLICATION_DATA_VALUE *app_data = NULL;
+    BACNET_APPLICATION_DATA_VALUE *next_app_data = NULL;
 
     /* property-identifier [0] BACnetPropertyIdentifier */
     len = bacnet_enumerated_context_decode(
@@ -6014,6 +6015,9 @@ int bacapp_object_property_value_decode(
             apdu_len += len;
             app_data = &value->value;
             while (app_data != NULL) {
+                /* the element decoders end the list at the decoded value,
+                   so keep the caller's storage for the next element */
+                next_app_data = app_data->next;
                 len = bacapp_decode_known_array_property(
                     &apdu[apdu_len], apdu_size - apdu_len, app_data,
                     object_type, property_identifier, array_index);
@@ -6023,9 +6027,11 @@ int bacapp_object_property_value_decode(
                 apdu_len += len;
                 if (bacnet_is_closing_tag_number(
                         &apdu[apdu_len], apdu_size - apdu_len, 2, &len)) {
+                    app_data->next = NULL;
                     break;
                 }
-                app_data = app_data->next;
+                app_data->next = next_app_data;
+                app_data = next_app_data;
             }
         } else {
             /* this len function needs to start at the opening tag

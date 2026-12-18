@@ -683,6 +683,105 @@ static void test_COV_Value_List_Encode(void)
     zassert_equal(value_list[1].next, NULL, NULL);
 }
 
+static int cov_notify_priority_array_encode(uint8_t *apdu)
+{
+    BACNET_BIT_STRING status_flags;
+    int len = 0;
+    unsigned i;
+
+    bitstring_init(&status_flags);
+    bitstring_set_bit(&status_flags, STATUS_FLAG_IN_ALARM, false);
+    bitstring_set_bit(&status_flags, STATUS_FLAG_FAULT, false);
+    bitstring_set_bit(&status_flags, STATUS_FLAG_OVERRIDDEN, true);
+    bitstring_set_bit(&status_flags, STATUS_FLAG_OUT_OF_SERVICE, false);
+    len += encode_context_unsigned(&apdu[len], 0, 7);
+    len += encode_context_object_id(&apdu[len], 1, OBJECT_DEVICE, 1234);
+    len += encode_context_object_id(&apdu[len], 2, OBJECT_ANALOG_OUTPUT, 1);
+    len += encode_context_unsigned(&apdu[len], 3, 0);
+    len += encode_opening_tag(&apdu[len], 4);
+    len += encode_context_enumerated(&apdu[len], 0, PROP_PRIORITY_ARRAY);
+    len += encode_opening_tag(&apdu[len], 2);
+    for (i = 1; i <= BACNET_MAX_PRIORITY; i++) {
+        if (i == 8) {
+            len += encode_application_real(&apdu[len], 21.5f);
+        } else {
+            len += encode_application_null(&apdu[len]);
+        }
+    }
+    len += encode_closing_tag(&apdu[len], 2);
+    len += encode_context_enumerated(&apdu[len], 0, PROP_STATUS_FLAGS);
+    len += encode_opening_tag(&apdu[len], 2);
+    len += encode_application_bitstring(&apdu[len], &status_flags);
+    len += encode_closing_tag(&apdu[len], 2);
+    len += encode_closing_tag(&apdu[len], 4);
+
+    return len;
+}
+
+/**
+ * @brief Test decoding a COV notification with an array property into
+ *  value storage linked by the caller
+ */
+#if defined(CONFIG_ZTEST_NEW_API)
+ZTEST(cov_tests, testCOVNotifyArrayValues)
+#else
+static void testCOVNotifyArrayValues(void)
+#endif
+{
+    uint8_t apdu[MAX_APDU] = { 0 };
+    BACNET_COV_DATA data = { 0 };
+    BACNET_PROPERTY_VALUE property_value[2];
+    BACNET_APPLICATION_DATA_VALUE more_values[BACNET_MAX_PRIORITY];
+    BACNET_APPLICATION_DATA_VALUE *value;
+    int apdu_len, len;
+    unsigned count;
+
+    apdu_len = cov_notify_priority_array_encode(apdu);
+    /* the first property has room for every element of the array */
+    bacapp_property_value_list_init(property_value, ARRAY_SIZE(property_value));
+    bacapp_value_list_init(more_values, ARRAY_SIZE(more_values));
+    property_value[0].value.next = &more_values[0];
+    data.listOfValues = &property_value[0];
+    len = cov_notify_decode_service_request(apdu, apdu_len, &data);
+    zassert_equal(len, apdu_len, NULL);
+    zassert_equal(data.subscriberProcessIdentifier, 7, NULL);
+    zassert_equal(
+        data.monitoredObjectIdentifier.type, OBJECT_ANALOG_OUTPUT, NULL);
+    zassert_equal(
+        property_value[0].propertyIdentifier, PROP_PRIORITY_ARRAY, NULL);
+    count = 0;
+    for (value = &property_value[0].value; value; value = value->next) {
+        count++;
+        if (count == 8) {
+            zassert_equal(value->tag, BACNET_APPLICATION_TAG_REAL, NULL);
+            zassert_within(value->type.Real, 21.5f, 0.001f, NULL);
+        } else {
+            zassert_equal(value->tag, BACNET_APPLICATION_TAG_NULL, NULL);
+        }
+        zassert_true(count <= BACNET_MAX_PRIORITY, NULL);
+    }
+    zassert_equal(count, BACNET_MAX_PRIORITY, NULL);
+    zassert_equal(property_value[0].next, &property_value[1], NULL);
+    zassert_equal(
+        property_value[1].propertyIdentifier, PROP_STATUS_FLAGS, NULL);
+    zassert_equal(
+        property_value[1].value.tag, BACNET_APPLICATION_TAG_BIT_STRING, NULL);
+    zassert_true(
+        bitstring_bit(
+            &property_value[1].value.type.Bit_String, STATUS_FLAG_OVERRIDDEN),
+        NULL);
+    zassert_is_null(property_value[1].value.next, NULL);
+    zassert_is_null(property_value[1].next, NULL);
+
+    /* not enough room for every element of the array */
+    bacapp_property_value_list_init(property_value, ARRAY_SIZE(property_value));
+    bacapp_value_list_init(more_values, BACNET_MAX_PRIORITY / 2);
+    property_value[0].value.next = &more_values[0];
+    data.listOfValues = &property_value[0];
+    len = cov_notify_decode_service_request(apdu, apdu_len, &data);
+    zassert_equal(len, BACNET_STATUS_ERROR, NULL);
+}
+
 /**
  * @}
  */
@@ -697,7 +796,8 @@ void test_main(void)
         ztest_unit_test(testCOVSubscribe),
         ztest_unit_test(testCOVSubscribeProperty),
         ztest_unit_test(testCOVSubscription),
-        ztest_unit_test(test_COV_Value_List_Encode));
+        ztest_unit_test(test_COV_Value_List_Encode),
+        ztest_unit_test(testCOVNotifyArrayValues));
 
     ztest_run_test_suite(cov_tests);
 }
