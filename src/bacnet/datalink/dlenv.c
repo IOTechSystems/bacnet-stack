@@ -633,6 +633,102 @@ void dlenv_network_port_bip6_init(uint32_t instance)
     Network_Port_Changes_Pending_Set(instance, false);
 }
 
+#if defined(BACDL_BIP) || defined(BACDL_BIP6) || defined(BACDL_MSTP)
+/**
+ * @brief Set the Network Port object properties that are the same for
+ *  every datalink, and clear its pending changes
+ * @param instance Network Port object instance
+ */
+static void dlenv_network_port_common_set(uint32_t instance)
+{
+    Network_Port_Reliability_Set(instance, RELIABILITY_NO_FAULT_DETECTED);
+    Network_Port_Out_Of_Service_Set(instance, false);
+    Network_Port_Quality_Set(instance, PORT_QUALITY_UNKNOWN);
+    Network_Port_APDU_Length_Set(instance, MAX_APDU);
+    Network_Port_Network_Number_Set(instance, 0);
+    /* last thing - clear pending changes - we don't want to set these
+       since they are already set */
+    Network_Port_Changes_Pending_Set(instance, false);
+}
+#endif
+
+/**
+ * @brief Initialize the Network Port object from the current settings of
+ *  the datalink, as an application that configures the datalink itself
+ *  needs. Unlike dlenv_network_port_bip_init() and the other
+ *  dlenv_network_port_*_init() functions, it reads no environment
+ *  variables and does not change the datalink's settings.
+ *
+ *  Call it after datalink_init(), so that the datalink's address is known.
+ *  It initializes the Network Port of the datalink that is built in, the
+ *  first of BACnet/IP, BACnet/IPv6 and MS/TP when several are, and does
+ *  nothing for other datalinks.
+ */
+void dlenv_network_port_init(void)
+{
+    const uint32_t instance = Network_Port_Instance;
+#if defined(BACDL_BIP)
+    uint8_t addr0, addr1, addr2, addr3;
+    BACNET_IP_FOREIGN_DEVICE_TABLE_ENTRY *fdt_table = NULL;
+    BACNET_IP_BROADCAST_DISTRIBUTION_TABLE_ENTRY *bdt_table = NULL;
+
+    Network_Port_Object_Instance_Number_Set(0, instance);
+    Network_Port_Name_Set(instance, "BACnet/IP Port");
+    Network_Port_Type_Set(instance, PORT_TYPE_BIP);
+    Network_Port_Link_Speed_Set(instance, 0.0);
+#if BBMD_ENABLED
+    bdt_table = bvlc_bdt_list();
+    fdt_table = bvlc_fdt_list();
+#endif
+    Network_Port_BBMD_BD_Table_Set(instance, bdt_table);
+    Network_Port_BBMD_FD_Table_Set(instance, fdt_table);
+    bvlc_address_get(&BBMD_Address, &addr0, &addr1, &addr2, &addr3);
+    Network_Port_Remote_BBMD_IP_Address_Set(
+        instance, addr0, addr1, addr2, addr3);
+    Network_Port_Remote_BBMD_BIP_Port_Set(instance, BBMD_Address.port);
+    Network_Port_Remote_BBMD_BIP_Lifetime_Set(instance, BBMD_TTL_Seconds);
+    Network_Port_BBMD_Accept_FD_Registrations_Set(
+        instance, bvlc_bbmd_accept_fd_registrations());
+    dlenv_network_port_bip_update(instance);
+    dlenv_network_port_common_set(instance);
+    Network_Port_Changes_Pending_Activate_Callback_Set(
+        instance, bip_network_port_activate_changes);
+    Network_Port_Changes_Pending_Discard_Callback_Set(
+        instance, bip_network_port_discard_changes);
+#elif defined(BACDL_BIP6)
+    BACNET_ADDRESS addr = { 0 };
+    BACNET_IP6_ADDRESS addr6 = { 0 };
+
+    Network_Port_Object_Instance_Number_Set(0, instance);
+    Network_Port_Name_Set(instance, "BACnet/IPv6 Port");
+    Network_Port_Type_Set(instance, PORT_TYPE_BIP6);
+    Network_Port_BIP6_Port_Set(instance, bip6_get_port());
+    bip6_get_my_address(&addr);
+    Network_Port_MAC_Address_Set(instance, &addr.mac[0], addr.mac_len);
+    bip6_get_addr(&addr6);
+    Network_Port_IPv6_Address_Set(instance, &addr6.address[0]);
+    bip6_get_broadcast_addr(&addr6);
+    Network_Port_IPv6_Multicast_Address_Set(instance, &addr6.address[0]);
+    Network_Port_IPv6_Subnet_Prefix_Set(instance, 0);
+    Network_Port_Link_Speed_Set(instance, 0.0);
+    dlenv_network_port_common_set(instance);
+#elif defined(BACDL_MSTP)
+    uint8_t mac[1] = { 0 };
+
+    Network_Port_Object_Instance_Number_Set(0, instance);
+    Network_Port_Name_Set(instance, "MS/TP Port");
+    Network_Port_Type_Set(instance, PORT_TYPE_MSTP);
+    Network_Port_MSTP_Max_Master_Set(instance, dlmstp_max_master());
+    Network_Port_MSTP_Max_Info_Frames_Set(instance, dlmstp_max_info_frames());
+    Network_Port_Link_Speed_Set(instance, dlmstp_baud_rate());
+    mac[0] = dlmstp_mac_address();
+    Network_Port_MAC_Address_Set(instance, &mac[0], 1);
+    dlenv_network_port_common_set(instance);
+#else
+    (void)instance;
+#endif
+}
+
 /**
  * Datalink network port object settings
  */
