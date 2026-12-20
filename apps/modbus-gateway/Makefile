@@ -14,6 +14,7 @@ SRC = main.c \
 	modbus_rtu.c \
 	$(BACNET_SYS_DIR)/cJSON.c \
 	$(BACNET_OBJECT_DIR)/device.c \
+	$(BACNET_OBJECT_DIR)/alert_enrollment.c \
 	$(BACNET_OBJECT_DIR)/ai.c \
 	$(BACNET_OBJECT_DIR)/ao.c \
 	$(BACNET_OBJECT_DIR)/av.c \
