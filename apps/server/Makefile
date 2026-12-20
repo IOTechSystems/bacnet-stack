@@ -7,6 +7,7 @@ BACNET_OBJECT_DIR = $(BACNET_SRC_DIR)/bacnet/basic/object
 SRC = main.c \
 	$(BACNET_OBJECT_DIR)/device.c \
 	$(BACNET_OBJECT_DIR)/access_credential.c \
+	$(BACNET_OBJECT_DIR)/alert_enrollment.c \
 	$(BACNET_OBJECT_DIR)/access_door.c \
 	$(BACNET_OBJECT_DIR)/access_point.c \
 	$(BACNET_OBJECT_DIR)/access_rights.c \
