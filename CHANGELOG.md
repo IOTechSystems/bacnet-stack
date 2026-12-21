@@ -35,6 +35,11 @@ forward from the v1.3 IOTech branch.
   BACnet/IP port. The IOTech builds turn it off, so that the BACnet/IP
   sockets are not bound to the interface and send by the routing table, as
   the 1.3 library did.
+* Added the BACNET_IP_BIND_ANY_ADDRESS CMake option (default OFF) for the
+  Linux BACnet/IP port, which binds the BACnet/IP socket to any address
+  rather than to the interface's address, and receives the broadcasts on it
+  too. The IOTech builds turn it on, as the 1.3 library did, so that a
+  device reached through another interface can reply.
 
 ### Changed
 

@@ -20,5 +20,10 @@ set(INTRINSIC_REPORTING OFF CACHE BOOL "")
 # interface (another network, a container bridge) can be read
 set(BACNET_IP_BIND_TO_DEVICE OFF CACHE BOOL "")
 
+# bind the BACnet/IP socket to any address, as the 1.3 library did, so that a
+# packet sent through another interface has that interface's source address,
+# and the device it is sent to can reply
+set(BACNET_IP_BIND_ANY_ADDRESS ON CACHE BOOL "")
+
 # no diagnostic printing to stderr from the library
 set(BACNET_PRINT_ENABLED "0" CACHE STRING "")

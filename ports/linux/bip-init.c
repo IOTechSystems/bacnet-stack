@@ -41,6 +41,16 @@
 #define BACNET_IP_BIND_TO_DEVICE 1
 #endif
 
+/* Bind the BACnet/IP socket to any address (INADDR_ANY) rather than to the
+   interface's address, and receive the broadcasts on it too. The source
+   address of a packet is then that of the interface it is sent through, so
+   that a device reached through another interface, such as a container
+   bridge, can reply. When 0, the source address is always the interface's,
+   and a second socket is bound to its broadcast address. */
+#ifndef BACNET_IP_BIND_ANY_ADDRESS
+#define BACNET_IP_BIND_ANY_ADDRESS 0
+#endif
+
 /* unix sockets */
 static int BIP_Socket = -1;
 static int BIP_Broadcast_Socket = -1;
@@ -1066,12 +1076,23 @@ bool bip_init(const char *ifname)
     sin.sin_port = BIP_Port;
     memset(&(sin.sin_zero), '\0', sizeof(sin.sin_zero));
 
+#if BACNET_IP_BIND_ANY_ADDRESS
+    sin.sin_addr.s_addr = htonl(INADDR_ANY);
+#else
     sin.sin_addr.s_addr = BIP_Address.s_addr;
+#endif
     sock_fd = createSocket(&sin);
     BIP_Socket = sock_fd;
     if (sock_fd < 0) {
         return false;
     }
+#if BACNET_IP_BIND_ANY_ADDRESS
+    /* the socket bound to any address receives the broadcasts as well */
+    BIP_Broadcast_Socket = BIP_Socket;
+    bvlc_init();
+
+    return true;
+#endif
 
     broadcast_sin_config.sin_family = AF_INET;
     broadcast_sin_config.sin_port = BIP_Port;

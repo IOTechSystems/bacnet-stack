@@ -121,6 +121,11 @@ option(
   ON)
 
 option(
+  BACNET_IP_BIND_ANY_ADDRESS
+  "bind the BACnet/IP socket to any address, not the interface's (Linux)"
+  OFF)
+
+option(
   INTRINSIC_REPORTING
   "enable intrinsic reporting"
   OFF)
@@ -831,7 +836,8 @@ target_compile_definitions(
   $<$<BOOL:${INTRINSIC_REPORTING}>:INTRINSIC_REPORTING>
   PRIVATE
   PRINT_ENABLED=${BACNET_PRINT_ENABLED}
-  BACNET_IP_BIND_TO_DEVICE=$<BOOL:${BACNET_IP_BIND_TO_DEVICE}>)
+  BACNET_IP_BIND_TO_DEVICE=$<BOOL:${BACNET_IP_BIND_TO_DEVICE}>
+  BACNET_IP_BIND_ANY_ADDRESS=$<BOOL:${BACNET_IP_BIND_ANY_ADDRESS}>)
 
 if(BACDL_BSC)
   target_link_libraries(${PROJECT_NAME} PUBLIC Threads::Threads ${LIB_WEBSOCKETS_LIBRARIES} )
