@@ -16,7 +16,8 @@ The git repositories are hosted at the following sites:
 ## IOTech changes to 1.8.0
 
 Changes on the IOTech branch for the XRT BACnet device service, carried
-forward from the v1.3 IOTech branch.
+forward from the v1.3 IOTech branch. The branch is versioned 1.8.1 from
+the v1.8.1-iotech tag.
 
 ### Added
 
